@@ -435,7 +435,7 @@ class Twins:
             return self._set_aside_rom_asm(proj)
         prints = self.prints(proj)
         found = [fid for fid, p in prints.items() if p.asm]
-        self._reopen_stale(proj, lambda r: r["id"] in prints and not prints[r["id"]].asm)
+        self._reopen_stale(proj, prints)
         n = 0
         for at in range(0, len(found), SQL_CHUNK):
             chunk = found[at:at + SQL_CHUNK]
@@ -447,30 +447,31 @@ class Twins:
                 n += 1
         return n
 
-    def _reopen_stale(self, proj, no_reason) -> int:
+    def _reopen_stale(self, proj, prints) -> int:
         """Functions set aside only because arm.piece took a Thumb padding nop for a read of r8 (#455: 736 in one
-        project) are open again once the check, worked out anew, gives no reason (`no_reason(row)`). The reason is the
-        one saved in the function's own meta (asm_code), which the cache's new version doesn't touch. One an agent or
-        the user set aside has another asm_code, and a library function's `set_aside` stays."""
+        project) are open again once the check, worked out anew (`prints`), gives no reason. The reason is the one saved
+        in the function's own meta (asm_code), which the cache's new version doesn't touch. One an agent or the user
+        set aside has another asm_code (it only quotes this one), and a library function's `set_aside` stays."""
         again = []
         rows = self.net.store.all("SELECT id, meta FROM functions WHERE project_id=? AND status='asm' AND meta LIKE ?",
                                   proj["id"], f"%{STALE_R8}%")
         for r in rows:
             meta = json.loads(r["meta"] or "{}")
-            if STALE_R8 in str(meta.get("asm_code")) and not meta.get("set_aside") and no_reason(r):
+            if (str(meta.get("asm_code")).startswith(STALE_R8) and not meta.get("set_aside")
+                    and r["id"] in prints and not prints[r["id"]].asm):
                 kept = {k: v for k, v in meta.items() if k not in ("asm_code", "asm_twin", "not_c")}
                 again.append((json.dumps(kept), r["id"]))
         if again:
             with self.net.store.tx() as db:
                 db.executemany("UPDATE functions SET status='open', meta=? WHERE id=? AND status='asm'", again)
+                self.net._event(db, proj["id"], None, "analysis",
+                                f"{len(again)} function{'' if len(again) == 1 else 's'} reopened: set aside for "
+                                "reading r8, which Thumb's padding nop is not")
         return len(again)
 
     def _set_aside_rom_asm(self, proj) -> int:
         """ROM projects: the console's asm_reason on each open function's code."""
         console = self.net.console(proj)
-        targets = {r["id"]: r["target"]
-                   for r in self.net.store.all("SELECT id, target FROM functions WHERE project_id=?", proj["id"])}
-        self._reopen_stale(proj, lambda r: not console.asm_reason(targets[r["id"]] or b""))
         marks = []
         for r in self.net.store.all("SELECT id, target, meta FROM functions WHERE project_id=? AND status='open'", proj["id"]):
             if '"reopened"' not in (r["meta"] or "") and (why := console.asm_reason(r["target"] or b"")):
