@@ -829,7 +829,10 @@ def test_a_thumb_function_padded_before_its_pool_is_not_joined_to_the_one_before
               0x0000, 0x0200]  # g's literal pool
     folder = tmp_path / "arm9"
     folder.mkdir()
-    lines = [f"f kind:function(thumb,size=0x8) addr:{BASE:#010x}", f"g kind:function(thumb,size=0x14) addr:{BASE + 8:#010x}"]
+    lines = [
+        f"f kind:function(thumb,size=0x8) addr:{BASE:#010x}",
+        f"g kind:function(thumb,size=0x14) addr:{BASE + 8:#010x}",
+    ]
     (folder / "symbols.txt").write_text("\n".join(lines) + "\n")
     (folder / "delinks.txt").write_text(f"    .text start:{BASE:#010x} end:{BASE + 0x1C:#010x} kind:code\n\n"
                                         f"src/a.c:\n    .text start:{BASE:#010x} end:{BASE + 0x1C:#010x}\n")

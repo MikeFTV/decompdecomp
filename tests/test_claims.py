@@ -996,7 +996,10 @@ def test_functions_set_aside_for_reading_r8_are_reopened_when_the_check_says_no_
     net = _one_function_game(tmp_path)
     proj = net.project_row("game")
     with net.store.tx() as db:
-        db.execute("UPDATE functions SET status='asm', target=?, meta=? WHERE name='piece'", (b"\x00" * 4, json.dumps(saved)))
+        db.execute(
+            "UPDATE functions SET status='asm', target=?, meta=? WHERE name='piece'",
+            (b"\x00" * 4, json.dumps(saved)),
+        )
     if fork:
         fid = net.store.one("SELECT id FROM functions WHERE name='piece'")["id"]
         monkeypatch.setattr(net, "fork_slug", lambda slug: slug)
