@@ -819,6 +819,28 @@ def test_two_pieces_with_bytes_no_symbol_claims_between_them_are_joined_with_tho
     assert recover.merge_pieces(tmp_path, "v1", log=lambda *_: None) == {}
 
 
+def test_a_thumb_function_padded_before_its_pool_is_not_joined_to_the_one_before(tmp_path, monkeypatch):
+    """Two whole Thumb functions, the second one padded with `mov r8, r8` before its literal pool: arm.piece took the
+    padding for a read of r8, so the second looked like the rest of the first, and they were joined into one."""
+    from decompnet.consoles.nds import recover
+
+    halves = [0xB508, 0x2001, 0x3001, 0xBD08,  # f: push {r3, lr}; movs r0, #1; adds r0, #1; pop {r3, pc}
+              0xB508, 0xF000, 0xF800, 0x4802, 0x6800, 0x3001, 0xBD08, 0x46C0,  # g: ...; pop {r3, pc}; mov r8, r8
+              0x0000, 0x0200]  # g's literal pool
+    folder = tmp_path / "arm9"
+    folder.mkdir()
+    lines = [f"f kind:function(thumb,size=0x8) addr:{BASE:#010x}", f"g kind:function(thumb,size=0x14) addr:{BASE + 8:#010x}"]
+    (folder / "symbols.txt").write_text("\n".join(lines) + "\n")
+    (folder / "delinks.txt").write_text(f"    .text start:{BASE:#010x} end:{BASE + 0x1C:#010x} kind:code\n\n"
+                                        f"src/a.c:\n    .text start:{BASE:#010x} end:{BASE + 0x1C:#010x}\n")
+    m = recover.Module("main", "main", folder, BASE, b"".join(h.to_bytes(2, "little") for h in halves),
+                       [(BASE, BASE + 0x1C)], symbol_lines=lines, symbols={BASE, BASE + 8})
+    m.functions = {BASE: (8, True), BASE + 8: (0x14, True)}
+    monkeypatch.setattr(recover, "load_modules", lambda config, extract: [m])
+    assert recover.merge_pieces(tmp_path, "v1", log=lambda *_: None) == {}
+    assert (folder / "symbols.txt").read_text().splitlines() == lines
+
+
 def _two_files(tmp_path, monkeypatch, words, lines, files):
     """A main program of `words` at BASE with symbols.txt `lines` and source files `files` [(path, start, end)]."""
     from decompnet.consoles.nds import recover
