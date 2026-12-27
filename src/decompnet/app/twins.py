@@ -36,7 +36,8 @@ IDENT = re.compile(r"^[A-Za-z_]\w*$")
 _MACHINE = {"EM_PPC": ("ppc", "big"), "EM_PPC64": ("ppc64", "big"), "EM_MIPS": ("mips", None), "EM_ARM": ("arm", "little"),
             "EM_X86_64": ("x86_64", "little")}
 _CACHE_VERSION = 6  # of twins.json: 2 added why code is hand-written assembly, 3 ARM's BIOS call stubs, 4 ARM's
-# system instructions, 5 COFF objects (PC) and the C names of their symbols, 6 Thumb's padding nop no longer a read of r8
+# system instructions, 5 COFF objects (PC) and the C names of their symbols,
+# 6 Thumb's padding nop no longer a read of r8
 STALE_R8 = "reads r8 before saving it"  # what arm.piece said of a Thumb function's padding nop, and set it aside for
 # A twin's code that didn't match isn't tried again for this long while neither function's code changes (the
 # same source gives the same result): every agent start's pass would otherwise redo hundreds of compiles (Mario
@@ -452,11 +453,13 @@ class Twins:
         one saved in the function's own meta (asm_code), which the cache's new version doesn't touch. One an agent or
         the user set aside has another asm_code, and a library function's `set_aside` stays."""
         again = []
-        for r in self.net.store.all("SELECT id, meta FROM functions WHERE project_id=? AND status='asm' AND meta LIKE ?",
-                                    proj["id"], f"%{STALE_R8}%"):
+        rows = self.net.store.all("SELECT id, meta FROM functions WHERE project_id=? AND status='asm' AND meta LIKE ?",
+                                  proj["id"], f"%{STALE_R8}%")
+        for r in rows:
             meta = json.loads(r["meta"] or "{}")
             if STALE_R8 in str(meta.get("asm_code")) and not meta.get("set_aside") and no_reason(r):
-                again.append((json.dumps({k: v for k, v in meta.items() if k not in ("asm_code", "asm_twin", "not_c")}), r["id"]))
+                kept = {k: v for k, v in meta.items() if k not in ("asm_code", "asm_twin", "not_c")}
+                again.append((json.dumps(kept), r["id"]))
         if again:
             with self.net.store.tx() as db:
                 db.executemany("UPDATE functions SET status='open', meta=? WHERE id=? AND status='asm'", again)
@@ -465,7 +468,8 @@ class Twins:
     def _set_aside_rom_asm(self, proj) -> int:
         """ROM projects: the console's asm_reason on each open function's code."""
         console = self.net.console(proj)
-        targets = {r["id"]: r["target"] for r in self.net.store.all("SELECT id, target FROM functions WHERE project_id=?", proj["id"])}
+        targets = {r["id"]: r["target"]
+                   for r in self.net.store.all("SELECT id, target FROM functions WHERE project_id=?", proj["id"])}
         self._reopen_stale(proj, lambda r: not console.asm_reason(targets[r["id"]] or b""))
         marks = []
         for r in self.net.store.all("SELECT id, target, meta FROM functions WHERE project_id=? AND status='open'", proj["id"]):
